@@ -47,11 +47,13 @@ class YoutubeService {
     void Function(double? progress)? onProgress,
   }) async {
     final video = await _yt.videos.get(videoIdOrUrl);
-    // Client "androidVr" : ses URLs de flux ne sont PAS bridées par YouTube,
+    // Client "android" : ses URLs de flux ne sont PAS bridées par YouTube,
     // donc le téléchargement se fait à pleine vitesse (le client web est throttlé).
+    // (Le client "androidVr" utilisé précédemment est désormais bloqué par la
+    // détection anti-bot de YouTube : "Sign in to confirm you're not a bot".)
     final manifest = await _yt.videos.streamsClient.getManifest(
       video.id,
-      ytClients: [YoutubeApiClient.androidVr],
+      ytClients: [YoutubeApiClient.android],
     );
     final audio = manifest.audioOnly.withHighestBitrate();
 
