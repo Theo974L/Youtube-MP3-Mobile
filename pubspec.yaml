@@ -1,7 +1,7 @@
 name: yt_offline
 description: "Lecteur audio offline (YouTube -> local) — Flutter, iOS-ready."
 publish_to: "none"
-version: 1.2.0+3 # Augmenter le +2 et la version a chaque fois
+version: 1.2.7+10 # Augmenter le +2 et la version a chaque fois
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -53,6 +53,8 @@ dependencies:
   url_launcher: ^6.3.0         # ouvrir le lien Buy me a coffee
 
 dev_dependencies:
+  flutter_test:
+    sdk: flutter
   flutter_lints: ^4.0.0
   flutter_launcher_icons: ^0.14.1
 

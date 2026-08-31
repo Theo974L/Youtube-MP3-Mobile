@@ -19,9 +19,11 @@ class VideoModel extends ChangeNotifier {
   List<Video> videos = [];
   int totalBytes = 0;
   final Set<String> _downloading = {};
+  final Map<String, double?> _progress = {};
   String? message;
 
   bool isDownloading(String videoId) => _downloading.contains(videoId);
+  double? progressOf(String videoId) => _progress[videoId];
 
   Future<void> refresh() async {
     videos = await _db.allVideos();
@@ -37,9 +39,16 @@ class VideoModel extends ChangeNotifier {
       return;
     }
     _downloading.add(videoId);
+    _progress[videoId] = null;
     notifyListeners();
     try {
-      final video = await _yt.downloadVideo(videoId);
+      final video = await _yt.downloadVideo(
+        videoId,
+        onProgress: (p) {
+          _progress[videoId] = p;
+          notifyListeners();
+        },
+      );
       await _db.insertVideo(video);
       message = '« ${video.title} » ajoutée';
       await refresh();
@@ -47,6 +56,7 @@ class VideoModel extends ChangeNotifier {
       message = 'Échec du téléchargement vidéo';
     } finally {
       _downloading.remove(videoId);
+      _progress.remove(videoId);
       notifyListeners();
     }
   }

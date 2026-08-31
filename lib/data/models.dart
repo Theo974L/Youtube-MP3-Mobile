@@ -116,6 +116,23 @@ class Playlist {
   const Playlist({required this.id, required this.name, this.trackCount = 0});
 }
 
+/// Une playlist YouTube trouvée par la recherche (avant import).
+class YoutubePlaylist {
+  final String id;
+  final String title;
+  final String? author;
+  final int videoCount;
+  final String? thumbnailUrl;
+
+  const YoutubePlaylist({
+    required this.id,
+    required this.title,
+    this.author,
+    required this.videoCount,
+    this.thumbnailUrl,
+  });
+}
+
 String formatDuration(int seconds) {
   final m = seconds ~/ 60;
   final s = seconds % 60;

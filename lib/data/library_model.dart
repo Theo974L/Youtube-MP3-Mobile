@@ -18,9 +18,11 @@ class LibraryModel extends ChangeNotifier {
   List<Track> tracks = [];
   int totalBytes = 0;
   final Set<String> _downloading = {};
+  final Map<String, double?> _progress = {};
   String? message;
 
   bool isDownloading(String videoId) => _downloading.contains(videoId);
+  double? progressOf(String videoId) => _progress[videoId];
 
   Future<void> refresh() async {
     tracks = await _db.allTracks();
@@ -36,9 +38,16 @@ class LibraryModel extends ChangeNotifier {
       return;
     }
     _downloading.add(videoId);
+    _progress[videoId] = null;
     notifyListeners();
     try {
-      final track = await _yt.downloadAudio(videoId);
+      final track = await _yt.downloadAudio(
+        videoId,
+        onProgress: (p) {
+          _progress[videoId] = p;
+          notifyListeners();
+        },
+      );
       await _db.insertTrack(track);
       message = '« ${track.title} » ajouté';
       await refresh();
@@ -46,6 +55,7 @@ class LibraryModel extends ChangeNotifier {
       message = 'Échec du téléchargement';
     } finally {
       _downloading.remove(videoId);
+      _progress.remove(videoId);
       notifyListeners();
     }
   }

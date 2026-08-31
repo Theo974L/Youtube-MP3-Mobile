@@ -87,6 +87,15 @@ class AppDatabase {
     return rows.isNotEmpty;
   }
 
+  /// Le morceau déjà en bibliothèque pour cet id YouTube, ou null.
+  /// Utilisé à l'import d'une playlist pour réutiliser un morceau existant
+  /// au lieu de le retélécharger.
+  Future<Track?> trackByYoutubeId(String ytId) async {
+    final rows = await (await db)
+        .query('tracks', where: 'youtubeId = ?', whereArgs: [ytId], limit: 1);
+    return rows.isEmpty ? null : Track.fromMap(rows.first);
+  }
+
   Future<void> deleteTrack(int id) async =>
       (await db).delete('tracks', where: 'id = ?', whereArgs: [id]);
 

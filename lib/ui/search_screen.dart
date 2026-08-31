@@ -6,6 +6,7 @@ import '../data/library_model.dart';
 import '../data/models.dart';
 import '../data/video_model.dart';
 import '../data/youtube_service.dart';
+import 'youtube_playlist_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -14,11 +15,15 @@ class SearchScreen extends StatefulWidget {
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
+enum _SearchMode { tracks, playlists }
+
 class _SearchScreenState extends State<SearchScreen> {
   final _controller = TextEditingController();
   bool _loading = false;
   bool _searched = false;
+  _SearchMode _mode = _SearchMode.tracks;
   List<SearchResult> _results = [];
+  List<YoutubePlaylist> _playlistResults = [];
   String? _error;
 
   @override
@@ -34,22 +39,48 @@ class _SearchScreenState extends State<SearchScreen> {
     final q = _controller.text.trim();
     if (q.isEmpty) return;
     FocusScope.of(context).unfocus();
+
+    // Un lien de playlist bascule automatiquement sur le mode playlists.
+    if (YoutubeService.looksLikePlaylistUrl(q) && _mode != _SearchMode.playlists) {
+      setState(() => _mode = _SearchMode.playlists);
+    }
+
     setState(() {
       _loading = true;
       _searched = true;
       _error = null;
       _results = [];
+      _playlistResults = [];
     });
     try {
       final yt = context.read<YoutubeService>();
-      final results =
-          _looksLikeUrl(q) ? [await yt.resolve(q)] : await yt.search(q);
-      if (mounted) setState(() => _results = results);
+      if (_mode == _SearchMode.playlists) {
+        final playlists = YoutubeService.looksLikePlaylistUrl(q)
+            ? [await yt.resolvePlaylist(q)]
+            : await yt.searchPlaylists(q);
+        if (mounted) setState(() => _playlistResults = playlists);
+      } else {
+        final results =
+            _looksLikeUrl(q) ? [await yt.resolve(q)] : await yt.search(q);
+        if (mounted) setState(() => _results = results);
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Recherche échouée');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _changeMode(_SearchMode mode) {
+    if (mode == _mode) return;
+    setState(() {
+      _mode = mode;
+      _results = [];
+      _playlistResults = [];
+      _searched = false;
+      _error = null;
+    });
+    if (_controller.text.trim().isNotEmpty) _search();
   }
 
   @override
@@ -62,17 +93,36 @@ class _SearchScreenState extends State<SearchScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Ajouter un morceau',
+              Text('Ajouter',
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       )),
+              const SizedBox(height: 12),
+              SegmentedButton<_SearchMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: _SearchMode.tracks,
+                    icon: Icon(Icons.music_note),
+                    label: Text('Morceaux'),
+                  ),
+                  ButtonSegment(
+                    value: _SearchMode.playlists,
+                    icon: Icon(Icons.queue_music),
+                    label: Text('Playlists'),
+                  ),
+                ],
+                selected: {_mode},
+                onSelectionChanged: (s) => _changeMode(s.first),
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: _controller,
                 textInputAction: TextInputAction.search,
                 onSubmitted: (_) => _search(),
                 decoration: InputDecoration(
-                  hintText: 'Titre ou lien YouTube…',
+                  hintText: _mode == _SearchMode.playlists
+                      ? 'Nom ou lien de playlist…'
+                      : 'Titre ou lien YouTube…',
                   prefixIcon: const Icon(Icons.search),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
@@ -100,6 +150,22 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_error != null) {
       return Center(child: Text(_error!));
     }
+    if (_mode == _SearchMode.playlists) {
+      if (!_searched) {
+        return _hint('Recherche une playlist',
+            'Tape un nom, ou colle un lien de playlist YouTube.');
+      }
+      if (_playlistResults.isEmpty) {
+        return _hint('Aucune playlist', 'Essaie d’autres mots-clés.');
+      }
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        itemCount: _playlistResults.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (ctx, i) => _PlaylistTile(playlist: _playlistResults[i]),
+      );
+    }
+
     if (!_searched) {
       return _hint('Recherche un morceau',
           'Tape un titre, ou colle un lien YouTube.');
@@ -128,6 +194,73 @@ class _SearchScreenState extends State<SearchScreen> {
           const SizedBox(height: 4),
           Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
         ],
+      ),
+    );
+  }
+}
+
+class _PlaylistTile extends StatelessWidget {
+  final YoutubePlaylist playlist;
+  const _PlaylistTile({required this.playlist});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceVariant,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => YoutubePlaylistScreen(playlist: playlist),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 92,
+                  height: 56,
+                  child: playlist.thumbnailUrl != null
+                      ? CachedNetworkImage(
+                          imageUrl: playlist.thumbnailUrl!,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, __, ___) =>
+                              const Icon(Icons.queue_music),
+                        )
+                      : const Icon(Icons.queue_music),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(playlist.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w600)),
+                    if (playlist.author != null)
+                      Text(playlist.author!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall),
+                    Text('${playlist.videoCount} morceaux',
+                        style: Theme.of(context).textTheme.labelSmall),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -195,12 +328,14 @@ class _ResultTile extends StatelessWidget {
               tooltip: 'Télécharger en MP3 (audio)',
               icon: Icons.headphones,
               downloading: downloadingAudio,
+              progress: lib.progressOf(result.videoId),
               onPressed: () => lib.download(result.videoId),
             ),
             _FormatDownloadButton(
               tooltip: 'Télécharger en MP4 (vidéo)',
               icon: Icons.movie_outlined,
               downloading: downloadingVideo,
+              progress: vid.progressOf(result.videoId),
               onPressed: () => vid.download(result.videoId),
             ),
           ],
@@ -214,12 +349,14 @@ class _FormatDownloadButton extends StatelessWidget {
   final String tooltip;
   final IconData icon;
   final bool downloading;
+  final double? progress;
   final VoidCallback onPressed;
 
   const _FormatDownloadButton({
     required this.tooltip,
     required this.icon,
     required this.downloading,
+    required this.progress,
     required this.onPressed,
   });
 
@@ -230,10 +367,25 @@ class _FormatDownloadButton extends StatelessWidget {
       height: 40,
       child: Center(
         child: downloading
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
+            ? Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      value: progress,
+                    ),
+                  ),
+                  if (progress != null)
+                    Text(
+                      '${(progress! * 100).round()}',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            fontSize: 8,
+                          ),
+                    ),
+                ],
               )
             : IconButton(
                 tooltip: tooltip,

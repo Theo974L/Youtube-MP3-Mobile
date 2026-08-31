@@ -6,6 +6,7 @@ import 'core/theme.dart';
 import 'data/backup_service.dart';
 import 'data/database.dart';
 import 'data/library_model.dart';
+import 'data/playlist_import_model.dart';
 import 'data/playlist_model.dart';
 import 'data/settings_model.dart';
 import 'data/update_model.dart';
@@ -64,6 +65,12 @@ class YtOfflineApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<PlaylistModel>(
           create: (ctx) => PlaylistModel(ctx.read<AppDatabase>()),
+        ),
+        ChangeNotifierProvider<PlaylistImportModel>(
+          create: (ctx) => PlaylistImportModel(
+            ctx.read<AppDatabase>(),
+            ctx.read<YoutubeService>(),
+          ),
         ),
         ChangeNotifierProvider<SettingsModel>(create: (_) => SettingsModel()),
         ChangeNotifierProvider<UpdateModel>(
