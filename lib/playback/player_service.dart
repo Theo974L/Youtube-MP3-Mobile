@@ -26,8 +26,24 @@ class PlayerService extends ChangeNotifier {
   bool get shuffle => _p.shuffleModeEnabled;
   LoopMode get loopMode => _p.loopMode;
 
+  /// Position courante (lecture directe, sans passer par le flux) : utilisée
+  /// par la synchronisation des Rooms qui interroge à intervalle régulier.
+  Duration get position => _p.position;
+
+  /// Vitesse de lecture. Les Rooms l'ajustent très légèrement (±2 %) pour
+  /// rattraper un décalage sans provoquer de saut audible.
+  double get speed => _p.speed;
+  Future<void> setSpeed(double value) => _p.setSpeed(value);
+
+  /// Vrai quand le morceau est arrivé à son terme : c'est ce qui déclenche
+  /// l'enchaînement automatique de la file d'attente dans une Room.
+  bool get isCompleted => _p.processingState == ProcessingState.completed;
+
   Future<void> playQueue(List<Track> tracks, int index) =>
       handler.playTracks(tracks, index);
+
+  Future<void> play() => handler.play();
+  Future<void> pause() => handler.pause();
 
   void toggle() => _p.playing ? handler.pause() : handler.play();
   void next() => handler.skipToNext();

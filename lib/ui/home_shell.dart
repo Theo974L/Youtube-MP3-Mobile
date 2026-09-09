@@ -5,10 +5,10 @@ import 'package:provider/provider.dart';
 import '../data/library_model.dart';
 import '../data/update_model.dart';
 import '../data/video_model.dart';
-import 'game_home_screen.dart';
 import 'library_screen.dart';
 import 'mini_player.dart';
 import 'playlists_screen.dart';
+import 'rooms_screen.dart';
 import 'search_screen.dart';
 import 'update_banner.dart';
 
@@ -75,7 +75,7 @@ class _HomeShellState extends State<HomeShell> {
                 children: const [
                   LibraryScreen(),
                   PlaylistsScreen(),
-                  GameHomeScreen(),
+                  RoomsScreen(),
                   SearchScreen(),
                 ],
               ),
@@ -102,9 +102,9 @@ class _HomeShellState extends State<HomeShell> {
                 label: 'Playlists',
               ),
               NavigationDestination(
-                icon: Icon(Icons.quiz_outlined),
-                selectedIcon: Icon(Icons.quiz),
-                label: 'Jeu',
+                icon: Icon(Icons.groups_outlined),
+                selectedIcon: Icon(Icons.groups),
+                label: 'Rooms',
               ),
               NavigationDestination(
                 icon: Icon(Icons.add_circle_outline),

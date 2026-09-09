@@ -8,6 +8,7 @@ import 'data/database.dart';
 import 'data/library_model.dart';
 import 'data/playlist_import_model.dart';
 import 'data/playlist_model.dart';
+import 'data/room_model.dart';
 import 'data/settings_model.dart';
 import 'data/update_model.dart';
 import 'data/update_service.dart';
@@ -30,6 +31,9 @@ Future<void> main() async {
       androidStopForegroundOnPause: true,
     ),
   );
+
+  // Les Rooms créent leur client Supabase à la demande (voir RoomModel) :
+  // aucune initialisation globale n'est nécessaire ici.
   runApp(const YtOfflineApp());
 }
 
@@ -75,6 +79,13 @@ class YtOfflineApp extends StatelessWidget {
         ChangeNotifierProvider<SettingsModel>(create: (_) => SettingsModel()),
         ChangeNotifierProvider<UpdateModel>(
           create: (_) => UpdateModel(UpdateService())..checkNow(),
+        ),
+        ChangeNotifierProvider<RoomModel>(
+          create: (ctx) => RoomModel(
+            ctx.read<AppDatabase>(),
+            ctx.read<LibraryModel>(),
+            ctx.read<PlayerService>(),
+          ),
         ),
       ],
       child: Consumer<SettingsModel>(

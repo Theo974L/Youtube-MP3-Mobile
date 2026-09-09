@@ -9,6 +9,7 @@ import '../data/models.dart';
 import '../data/playlist_model.dart';
 import '../data/video_model.dart';
 import '../playback/player_service.dart';
+import 'game_home_screen.dart';
 import 'settings_screen.dart';
 import 'video_player_screen.dart';
 
@@ -64,6 +65,21 @@ class _LibraryScreenState extends State<LibraryScreen>
                             .textTheme
                             .headlineMedium
                             ?.copyWith(fontWeight: FontWeight.bold)),
+                  ),
+                  IconButton(
+                    tooltip: 'Jeu',
+                    icon: const Icon(Icons.quiz_outlined),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        // GameHomeScreen était un contenu d'onglet : en page
+                        // autonome il lui faut son propre Scaffold pour avoir
+                        // une barre de titre et un bouton retour.
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: const Text('Blind Test')),
+                          body: const SafeArea(child: GameHomeScreen()),
+                        ),
+                      ),
+                    ),
                   ),
                   IconButton(
                     tooltip: 'Paramètres',
