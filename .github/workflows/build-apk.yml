@@ -1,0 +1,61 @@
+# Compile l'APK Android à chaque push sur main (ou à la main via "Run workflow")
+# et le met à disposition en artefact : Actions > Build APK > dernier run >
+# Artifacts > YoutubePlayer-vX.Y.Z.
+# Ensuite : créer la Release GitHub avec le tag vX.Y.Z et y joindre l'APK ;
+# l'app détecte toute seule la nouvelle version.
+#
+# Signature : Android n'installe une mise à jour que si elle est signée avec la
+# même clé que l'app déjà installée. Les APK précédents sont signés avec la clé
+# "debug" du PC (~/.android/debug.keystore). Pour que la CI utilise la même,
+# ajoute le secret ANDROID_DEBUG_KEYSTORE_BASE64
+# (Settings > Secrets and variables > Actions) :
+#   Windows (PowerShell) : [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | Set-Clipboard
+#   macOS / Linux        : base64 -w0 ~/.android/debug.keystore
+# Sans ce secret, l'APK est signé avec une clé jetable : il s'installe sur un
+# appareil vierge, mais pas par-dessus la version déjà installée.
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Clé de signature (même clé que les versions précédentes)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          else
+            echo "::warning::Secret ANDROID_DEBUG_KEYSTORE_BASE64 absent : APK signé avec une clé jetable (ne s'installera pas par-dessus l'app existante)."
+          fi
+
+      - name: Version
+        id: version
+        run: echo "name=v$(grep -E '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')" >> "$GITHUB_OUTPUT"
+
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YoutubePlayer-${{ steps.version.outputs.name }}
+          path: build/app/outputs/flutter-apk/app-release.apk
