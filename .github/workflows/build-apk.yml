@@ -55,7 +55,15 @@ jobs:
 
       - run: flutter pub get
       - run: flutter test
-      - run: flutter build apk --release
+      - name: flutter build apk --release
+        run: |
+          set -o pipefail
+          flutter build apk --release 2>&1 | tee build.log || {
+            # Remonte la fin du log dans une annotation (visible sans ouvrir les logs).
+            MSG=$(grep -v '^\s*$' build.log | tail -n 80 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=flutter build apk::$MSG"
+            exit 1
+          }
 
       - uses: actions/upload-artifact@v4
         with:
