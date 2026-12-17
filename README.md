@@ -260,15 +260,15 @@ flutter run
 
 ## Publish an update (in-app updater)
 
-1. Bump `version:` in `pubspec.yaml` (e.g. `1.3.0+12`).
-2. Optionally add `release-notes/vX.Y.Z.md`.
-3. Push a matching tag: `git tag v1.3.0 && git push origin v1.3.0`.
+1. Bump `version:` in `pubspec.yaml` (e.g. `1.3.0+12`) and push to `main`.
+2. The `Build APK` GitHub Actions workflow builds the APK and uploads it as an
+   artifact (`YoutubePlayer-vX.Y.Z`).
+3. Download it and attach it to a new GitHub Release tagged `vX.Y.Z`
+   (notes can come from `release-notes/vX.Y.Z.md`). The app picks it up on its own.
 
-The `Release APK` GitHub Actions workflow builds the APK and attaches it to the
-GitHub Release, which the app checks at startup. The APK must be signed with the
-same key as the installed app: add your `~/.android/debug.keystore` (base64) as the
-`ANDROID_DEBUG_KEYSTORE_BASE64` repository secret, otherwise the release is left as
-a draft.
+The APK must be signed with the same key as the installed app: add your
+`~/.android/debug.keystore` (base64) as the `ANDROID_DEBUG_KEYSTORE_BASE64`
+repository secret.
 
 ## Generate Release APK
 
