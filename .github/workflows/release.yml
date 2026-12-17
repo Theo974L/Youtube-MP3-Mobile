@@ -1,0 +1,94 @@
+# Build de l'APK Android et publication de la Release GitHub à chaque tag vX.Y.Z.
+# C'est cette Release (fichier .apk joint) que la mise à jour in-app détecte.
+#
+# IMPORTANT — signature : Android refuse d'installer une mise à jour signée avec
+# une autre clé que l'app déjà installée. Les APK publiés jusqu'ici sont signés
+# avec la clé "debug" du PC de développement (~/.android/debug.keystore).
+# Pour que la CI signe avec la MÊME clé, ajoute ce secret au dépôt
+# (Settings > Secrets and variables > Actions > New repository secret) :
+#   ANDROID_DEBUG_KEYSTORE_BASE64 = contenu de ~/.android/debug.keystore en base64
+#     Windows (PowerShell) : [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | Set-Clipboard
+#     macOS / Linux        : base64 -w0 ~/.android/debug.keystore
+# Sans ce secret, la Release est créée en BROUILLON (invisible pour la mise à
+# jour in-app) afin de ne jamais proposer un APK impossible à installer.
+name: Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag à (re)construire, ex : v1.3.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Clé de signature (même clé que les versions précédentes)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Secret ANDROID_DEBUG_KEYSTORE_BASE64 absent : la Release sera un brouillon."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Vérifier que le tag correspond à pubspec.yaml
+        run: |
+          VERSION=$(grep -E '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "::error::Le tag $TAG ne correspond pas à la version $VERSION de pubspec.yaml"
+            exit 1
+          fi
+
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --release
+
+      - name: Publier la Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ steps.keystore.outputs.signed }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk app-release.apk
+          NOTES_FILE=release-notes/$TAG.md
+          if [ -f "$NOTES_FILE" ]; then NOTES=(--notes-file "$NOTES_FILE"); else NOTES=(--generate-notes); fi
+          DRAFT=()
+          if [ "$SIGNED" != "true" ]; then DRAFT=(--draft); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" app-release.apk --clobber
+          else
+            gh release create "$TAG" app-release.apk --title "$TAG" "${NOTES[@]}" "${DRAFT[@]}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-${{ env.TAG }}
+          path: build/app/outputs/flutter-apk/app-release.apk

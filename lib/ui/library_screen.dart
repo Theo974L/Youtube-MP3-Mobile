@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -12,6 +11,7 @@ import '../playback/player_service.dart';
 import 'game_home_screen.dart';
 import 'settings_screen.dart';
 import 'video_player_screen.dart';
+import 'widgets/track_tile.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -23,6 +23,10 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  final _searchController = TextEditingController();
+  String _query = '';
+  bool _favoritesOnly = false;
+  TrackSort _sort = TrackSort.recent;
 
   @override
   void initState() {
@@ -33,6 +37,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -43,95 +48,95 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
+  Future<void> _confirmDelete(BuildContext context, Track track) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Supprimer ce morceau ?'),
+        content: Text('« ${track.title} » sera effacé de l’appareil.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      await context.read<LibraryModel>().delete(track);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final lib = context.watch<LibraryModel>();
     final vid = context.watch<VideoModel>();
     final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final visible =
+        lib.view(query: _query, favoritesOnly: _favoritesOnly, sort: _sort);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('Ma bibliothèque',
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineMedium
-                            ?.copyWith(fontWeight: FontWeight.bold)),
-                  ),
-                  IconButton(
-                    tooltip: 'Jeu',
-                    icon: const Icon(Icons.quiz_outlined),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        // GameHomeScreen était un contenu d'onglet : en page
-                        // autonome il lui faut son propre Scaffold pour avoir
-                        // une barre de titre et un bouton retour.
-                        builder: (_) => Scaffold(
-                          appBar: AppBar(title: const Text('Blind Test')),
-                          body: const SafeArea(child: GameHomeScreen()),
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Paramètres',
-                    icon: const Icon(Icons.settings_outlined),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const SettingsScreen()),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.music_note, color: scheme.onPrimaryContainer),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '${lib.tracks.length} '
-                        '${lib.tracks.length > 1 ? "morceaux" : "morceau"} · '
-                        '${formatSize(lib.totalBytes)}',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(color: scheme.onPrimaryContainer),
-                      ),
+                    Text('Bibliothèque',
+                        style: text.headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.w800)),
+                    Text(
+                      '${lib.tracks.length} '
+                      '${lib.tracks.length > 1 ? "morceaux" : "morceau"} · '
+                      '${formatSize(lib.totalBytes)}',
+                      style: text.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              TabBar(
-                controller: _tabController,
-                tabs: [
-                  const Tab(text: 'Musique', icon: Icon(Icons.headphones)),
-                  Tab(
-                    icon: const Icon(Icons.movie_outlined),
-                    text: 'Vidéos'
-                        '${vid.videos.isNotEmpty ? " (${vid.videos.length})" : ""}',
+              IconButton(
+                tooltip: 'Blind Test',
+                icon: const Icon(Icons.quiz_outlined),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => Scaffold(
+                      appBar: AppBar(title: const Text('Blind Test')),
+                      body: const SafeArea(child: GameHomeScreen()),
+                    ),
                   ),
-                ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Paramètres',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                ),
               ),
             ],
           ),
+        ),
+        TabBar(
+          controller: _tabController,
+          dividerColor: Colors.transparent,
+          tabs: [
+            const Tab(height: 40, text: 'Musique'),
+            Tab(
+              height: 40,
+              text: 'Vidéos'
+                  '${vid.videos.isNotEmpty ? " (${vid.videos.length})" : ""}',
+            ),
+          ],
         ),
         Expanded(
           child: TabBarView(
@@ -140,29 +145,51 @@ class _LibraryScreenState extends State<LibraryScreen>
               lib.tracks.isEmpty
                   ? _empty(context, Icons.library_music, 'Aucun morceau',
                       'Ajoute un morceau depuis l’onglet « Ajouter »')
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                      itemCount: lib.tracks.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (ctx, i) {
-                        final t = lib.tracks[i];
-                        return _TrackTile(
-                          track: t,
-                          onTap: () => ctx
-                              .read<PlayerService>()
-                              .playQueue(lib.tracks, i),
-                          onAddToPlaylist: () => _showAddToPlaylist(ctx, t),
-                          onDelete: () => lib.delete(t),
-                        );
-                      },
+                  : CustomScrollView(
+                      slivers: [
+                        SliverToBoxAdapter(child: _toolbar(context, visible)),
+                        if (visible.isEmpty)
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: _empty(
+                                context,
+                                _favoritesOnly
+                                    ? Icons.favorite_border
+                                    : Icons.search_off,
+                                _favoritesOnly
+                                    ? 'Aucun favori'
+                                    : 'Aucun résultat',
+                                _favoritesOnly
+                                    ? 'Ajoute des favoris via le menu ⋮ d’un morceau'
+                                    : 'Essaie un autre mot-clé'),
+                          )
+                        else
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(8, 0, 4, 24),
+                            sliver: SliverList.builder(
+                              itemCount: visible.length,
+                              itemBuilder: (ctx, i) {
+                                final t = visible[i];
+                                return TrackTile(
+                                  track: t,
+                                  onTap: () => ctx
+                                      .read<PlayerService>()
+                                      .playQueue(visible, i),
+                                  onAddToPlaylist: () =>
+                                      _showAddToPlaylist(ctx, t),
+                                  onRemove: () => _confirmDelete(ctx, t),
+                                );
+                              },
+                            ),
+                          ),
+                      ],
                     ),
               vid.videos.isEmpty
                   ? _empty(context, Icons.movie_outlined, 'Aucune vidéo',
                       'Télécharge une vidéo en MP4 depuis l’onglet « Ajouter »')
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 4, 24),
                       itemCount: vid.videos.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (ctx, i) {
                         final v = vid.videos[i];
                         return _VideoTile(
@@ -183,19 +210,117 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
+  /// Recherche locale + filtres + boutons Tout lire / Aléatoire.
+  Widget _toolbar(BuildContext context, List<Track> visible) {
+    final player = context.read<PlayerService>();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 44,
+            child: TextField(
+              controller: _searchController,
+              onChanged: (v) => setState(() => _query = v),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Rechercher dans la bibliothèque',
+                prefixIcon: const Icon(Icons.search, size: 20),
+                isDense: true,
+                filled: true,
+                contentPadding: EdgeInsets.zero,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide.none,
+                ),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () => setState(() {
+                          _searchController.clear();
+                          _query = '';
+                        }),
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                avatar: Icon(
+                    _favoritesOnly ? Icons.favorite : Icons.favorite_border,
+                    size: 16),
+                label: const Text('Favoris'),
+                selected: _favoritesOnly,
+                showCheckmark: false,
+                onSelected: (v) => setState(() => _favoritesOnly = v),
+              ),
+              const SizedBox(width: 8),
+              PopupMenuButton<TrackSort>(
+                tooltip: 'Trier',
+                initialValue: _sort,
+                onSelected: (s) => setState(() => _sort = s),
+                itemBuilder: (_) => [
+                  for (final s in TrackSort.values)
+                    PopupMenuItem(value: s, child: Text(s.label)),
+                ],
+                child: Chip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: const Icon(Icons.sort, size: 16),
+                  label: Text(_sort.label),
+                ),
+              ),
+              const Spacer(),
+              IconButton.filledTonal(
+                tooltip: 'Aléatoire',
+                visualDensity: VisualDensity.compact,
+                onPressed: visible.isEmpty
+                    ? null
+                    : () async {
+                        final shuffled = List.of(visible)..shuffle();
+                        await player.playQueue(shuffled, 0);
+                      },
+                icon: const Icon(Icons.shuffle, size: 20),
+              ),
+              const SizedBox(width: 4),
+              IconButton.filled(
+                tooltip: 'Tout lire',
+                visualDensity: VisualDensity.compact,
+                onPressed:
+                    visible.isEmpty ? null : () => player.playQueue(visible, 0),
+                icon: const Icon(Icons.play_arrow, size: 22),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _empty(
       BuildContext context, IconData icon, String title, String subtitle) {
     final scheme = Theme.of(context).colorScheme;
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 72, color: scheme.onSurfaceVariant.withOpacity(0.5)),
-          const SizedBox(height: 16),
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon,
+                size: 56,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.5)),
+            const SizedBox(height: 12),
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(subtitle,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
       ),
     );
   }
@@ -214,137 +339,57 @@ class _VideoTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceVariant,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 72,
-                  height: 56,
-                  child: video.thumbnailPath != null
-                      ? Image.file(File(video.thumbnailPath!), fit: BoxFit.cover)
-                      : const Icon(Icons.movie_outlined),
-                ),
+    final text = Theme.of(context).textTheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                width: 78,
+                height: 44,
+                child: video.thumbnailPath != null
+                    ? Image.file(File(video.thumbnailPath!), fit: BoxFit.cover)
+                    : Container(
+                        color: scheme.primaryContainer,
+                        child: const Icon(Icons.movie_outlined),
+                      ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(video.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w600)),
-                    if (video.author != null)
-                      Text(video.author!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall),
-                    Text(
-                      '${formatDuration(video.durationSec)} · ${formatSize(video.fileSizeBytes)}',
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                  ],
-                ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(video.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodyLarge
+                          ?.copyWith(fontWeight: FontWeight.w600)),
+                  Text(
+                    [
+                      if (video.author != null) video.author!,
+                      formatDuration(video.durationSec),
+                      formatSize(video.fileSizeBytes),
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
               ),
-              IconButton(
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TrackTile extends StatelessWidget {
-  final Track track;
-  final VoidCallback onTap;
-  final VoidCallback onAddToPlaylist;
-  final VoidCallback onDelete;
-  const _TrackTile({
-    required this.track,
-    required this.onTap,
-    required this.onAddToPlaylist,
-    required this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceVariant,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 56,
-                  height: 56,
-                  child: track.thumbnailUrl != null
-                      ? CachedNetworkImage(
-                          imageUrl: track.thumbnailUrl!,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) =>
-                              const Icon(Icons.music_note),
-                        )
-                      : const Icon(Icons.music_note),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w600)),
-                    if (track.artist != null)
-                      Text(track.artist!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall),
-                    Text(
-                      '${formatDuration(track.durationSec)} · ${formatSize(track.fileSizeBytes)}',
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                onPressed: onAddToPlaylist,
-                icon: const Icon(Icons.playlist_add),
-                tooltip: 'Ajouter à une playlist',
-              ),
-              IconButton(
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline),
-              ),
-            ],
-          ),
+            ),
+            IconButton(
+              tooltip: 'Supprimer',
+              onPressed: onDelete,
+              icon: const Icon(Icons.delete_outline, size: 20),
+            ),
+          ],
         ),
       ),
     );

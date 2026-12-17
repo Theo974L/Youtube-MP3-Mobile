@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'database.dart';
+import 'innertube_extractor.dart';
 import 'models.dart';
 import 'youtube_service.dart';
 
@@ -52,8 +53,8 @@ class VideoModel extends ChangeNotifier {
       await _db.insertVideo(video);
       message = '« ${video.title} » ajoutée';
       await refresh();
-    } catch (_) {
-      message = 'Échec du téléchargement vidéo';
+    } catch (e) {
+      message = 'Échec du téléchargement vidéo : ${describeDownloadError(e)}';
     } finally {
       _downloading.remove(videoId);
       _progress.remove(videoId);

@@ -258,6 +258,18 @@ flutter run
 
 ---
 
+## Publish an update (in-app updater)
+
+1. Bump `version:` in `pubspec.yaml` (e.g. `1.3.0+12`).
+2. Optionally add `release-notes/vX.Y.Z.md`.
+3. Push a matching tag: `git tag v1.3.0 && git push origin v1.3.0`.
+
+The `Release APK` GitHub Actions workflow builds the APK and attaches it to the
+GitHub Release, which the app checks at startup. The APK must be signed with the
+same key as the installed app: add your `~/.android/debug.keystore` (base64) as the
+`ANDROID_DEBUG_KEYSTORE_BASE64` repository secret, otherwise the release is left as
+a draft.
+
 ## Generate Release APK
 
 Build:
@@ -380,7 +392,15 @@ Main technologies:
 
 ## YouTube Extraction Issue
 
-If YouTube extraction stops working:
+Audio is fetched with the same approach as yt-dlp (`lib/data/innertube_extractor.dart`):
+the InnerTube `VISIONOS` client (then `ANDROID_VR`) returns direct stream links
+without PO token, and the file is downloaded in 10 MB `Range` chunks with the
+matching User-Agent. `youtube_explode_dart` is only used as a fallback.
+
+If downloads break again, first compare the client versions in that file with
+yt-dlp's `yt_dlp/extractor/youtube/_base.py` (`INNERTUBE_CLIENTS`).
+
+If search stops working:
 
 Update the dependency:
 

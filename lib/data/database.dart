@@ -15,7 +15,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'yt_offline.db');
     return openDatabase(
       path,
-      version: 2,
+      version: 3,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, _) async {
         await db.execute('''
@@ -28,6 +28,7 @@ class AppDatabase {
             filePath TEXT NOT NULL,
             fileSizeBytes INTEGER NOT NULL,
             thumbnailUrl TEXT,
+            favorite INTEGER NOT NULL DEFAULT 0,
             createdAt INTEGER NOT NULL
           )
         ''');
@@ -53,6 +54,10 @@ class AppDatabase {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await db.execute(_createVideosTable);
+        }
+        if (oldVersion < 3) {
+          await db.execute(
+              'ALTER TABLE tracks ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0');
         }
       },
     );
@@ -95,6 +100,10 @@ class AppDatabase {
         .query('tracks', where: 'youtubeId = ?', whereArgs: [ytId], limit: 1);
     return rows.isEmpty ? null : Track.fromMap(rows.first);
   }
+
+  Future<void> setFavorite(int trackId, bool favorite) async =>
+      (await db).update('tracks', {'favorite': favorite ? 1 : 0},
+          where: 'id = ?', whereArgs: [trackId]);
 
   Future<void> deleteTrack(int id) async =>
       (await db).delete('tracks', where: 'id = ?', whereArgs: [id]);

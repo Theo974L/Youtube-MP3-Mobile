@@ -33,7 +33,9 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   bool _looksLikeUrl(String q) =>
-      q.startsWith('http') || q.contains('youtube.com') || q.contains('youtu.be');
+      q.startsWith('http') ||
+      q.contains('youtube.com') ||
+      q.contains('youtu.be');
 
   Future<void> _search() async {
     final q = _controller.text.trim();
@@ -41,7 +43,8 @@ class _SearchScreenState extends State<SearchScreen> {
     FocusScope.of(context).unfocus();
 
     // Un lien de playlist bascule automatiquement sur le mode playlists.
-    if (YoutubeService.looksLikePlaylistUrl(q) && _mode != _SearchMode.playlists) {
+    if (YoutubeService.looksLikePlaylistUrl(q) &&
+        _mode != _SearchMode.playlists) {
       setState(() => _mode = _SearchMode.playlists);
     }
 
@@ -125,7 +128,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       : 'Titre ou lien YouTube…',
                   prefixIcon: const Icon(Icons.search),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   suffixIcon: _controller.text.isEmpty
                       ? null
@@ -161,14 +164,14 @@ class _SearchScreenState extends State<SearchScreen> {
       return ListView.separated(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         itemCount: _playlistResults.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        separatorBuilder: (_, __) => const SizedBox(height: 6),
         itemBuilder: (ctx, i) => _PlaylistTile(playlist: _playlistResults[i]),
       );
     }
 
     if (!_searched) {
-      return _hint('Recherche un morceau',
-          'Tape un titre, ou colle un lien YouTube.');
+      return _hint(
+          'Recherche un morceau', 'Tape un titre, ou colle un lien YouTube.');
     }
     if (_results.isEmpty) {
       return _hint('Aucun résultat', 'Essaie d’autres mots-clés.');
@@ -176,7 +179,7 @@ class _SearchScreenState extends State<SearchScreen> {
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       itemCount: _results.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      separatorBuilder: (_, __) => const SizedBox(height: 6),
       itemBuilder: (ctx, i) => _ResultTile(result: _results[i]),
     );
   }
@@ -207,24 +210,24 @@ class _PlaylistTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: scheme.surfaceVariant,
-      borderRadius: BorderRadius.circular(16),
+      color: scheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => YoutubePlaylistScreen(playlist: playlist),
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(8),
           child: Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(8),
                 child: SizedBox(
-                  width: 92,
-                  height: 56,
+                  width: 80,
+                  height: 45,
                   child: playlist.thumbnailUrl != null
                       ? CachedNetworkImage(
                           imageUrl: playlist.thumbnailUrl!,
@@ -279,17 +282,17 @@ class _ResultTile extends StatelessWidget {
     final downloadingVideo = vid.isDownloading(result.videoId);
 
     return Material(
-      color: scheme.surfaceVariant,
-      borderRadius: BorderRadius.circular(16),
+      color: scheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(14),
       child: Padding(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(8),
         child: Row(
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(8),
               child: SizedBox(
-                width: 92,
-                height: 56,
+                width: 80,
+                height: 45,
                 child: result.thumbnailUrl != null
                     ? CachedNetworkImage(
                         imageUrl: result.thumbnailUrl!,
@@ -324,13 +327,23 @@ class _ResultTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            _FormatDownloadButton(
-              tooltip: 'Télécharger en MP3 (audio)',
-              icon: Icons.headphones,
-              downloading: downloadingAudio,
-              progress: lib.progressOf(result.videoId),
-              onPressed: () => lib.download(result.videoId),
-            ),
+            if (lib.tracks.any((t) => t.youtubeId == result.videoId))
+              const SizedBox(
+                width: 40,
+                height: 40,
+                child: Tooltip(
+                  message: 'Déjà dans la bibliothèque',
+                  child: Icon(Icons.check_circle, size: 20),
+                ),
+              )
+            else
+              _FormatDownloadButton(
+                tooltip: 'Télécharger l’audio (M4A)',
+                icon: Icons.headphones,
+                downloading: downloadingAudio,
+                progress: lib.progressOf(result.videoId),
+                onPressed: () => lib.download(result.videoId),
+              ),
             _FormatDownloadButton(
               tooltip: 'Télécharger en MP4 (vidéo)',
               icon: Icons.movie_outlined,

@@ -67,7 +67,7 @@ class PlaylistsScreen extends StatelessWidget {
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                   itemCount: model.playlists.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  separatorBuilder: (_, __) => const SizedBox(height: 6),
                   itemBuilder: (ctx, i) {
                     final pl = model.playlists[i];
                     return _PlaylistTile(
@@ -117,10 +117,10 @@ class _PlaylistTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: scheme.surfaceVariant,
-      borderRadius: BorderRadius.circular(16),
+      color: scheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         onTap: onOpen,
         child: Padding(
           padding: const EdgeInsets.all(12),

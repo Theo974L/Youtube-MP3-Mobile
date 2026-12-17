@@ -9,6 +9,9 @@ class Track {
   final int fileSizeBytes;
   final String? thumbnailUrl;
 
+  /// Morceau marqué comme favori (cœur).
+  final bool favorite;
+
   const Track({
     this.id = 0,
     required this.youtubeId,
@@ -18,7 +21,20 @@ class Track {
     required this.filePath,
     required this.fileSizeBytes,
     this.thumbnailUrl,
+    this.favorite = false,
   });
+
+  Track copyWith({bool? favorite}) => Track(
+        id: id,
+        youtubeId: youtubeId,
+        title: title,
+        artist: artist,
+        durationSec: durationSec,
+        filePath: filePath,
+        fileSizeBytes: fileSizeBytes,
+        thumbnailUrl: thumbnailUrl,
+        favorite: favorite ?? this.favorite,
+      );
 
   Map<String, Object?> toMap() => {
         if (id != 0) 'id': id,
@@ -29,6 +45,7 @@ class Track {
         'filePath': filePath,
         'fileSizeBytes': fileSizeBytes,
         'thumbnailUrl': thumbnailUrl,
+        'favorite': favorite ? 1 : 0,
         'createdAt': DateTime.now().millisecondsSinceEpoch,
       };
 
@@ -41,6 +58,7 @@ class Track {
         filePath: m['filePath'] as String,
         fileSizeBytes: m['fileSizeBytes'] as int,
         thumbnailUrl: m['thumbnailUrl'] as String?,
+        favorite: (m['favorite'] as int? ?? 0) == 1,
       );
 }
 
@@ -134,8 +152,12 @@ class YoutubePlaylist {
 }
 
 String formatDuration(int seconds) {
-  final m = seconds ~/ 60;
+  final h = seconds ~/ 3600;
+  final m = (seconds % 3600) ~/ 60;
   final s = seconds % 60;
+  if (h > 0) {
+    return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
   return '$m:${s.toString().padLeft(2, '0')}';
 }
 

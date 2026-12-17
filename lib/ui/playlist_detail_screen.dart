@@ -1,10 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/models.dart';
 import '../data/playlist_model.dart';
 import '../playback/player_service.dart';
+import 'widgets/track_tile.dart';
 
 class PlaylistDetailScreen extends StatefulWidget {
   final Playlist playlist;
@@ -58,11 +58,24 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: FilledButton.icon(
-                        onPressed: () =>
-                            context.read<PlayerService>().playQueue(_tracks, 0),
-                        icon: const Icon(Icons.play_arrow),
-                        label: const Text('Tout lire'),
+                      child: Row(
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () => context
+                                .read<PlayerService>()
+                                .playQueue(_tracks, 0),
+                            icon: const Icon(Icons.play_arrow),
+                            label: const Text('Tout lire'),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonalIcon(
+                            onPressed: () => context
+                                .read<PlayerService>()
+                                .playQueue(List.of(_tracks)..shuffle(), 0),
+                            icon: const Icon(Icons.shuffle),
+                            label: const Text('Aléatoire'),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -78,13 +91,14 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                             ),
                           ),
                         )
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(8, 0, 4, 24),
                           itemCount: _tracks.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
                           itemBuilder: (ctx, i) {
                             final t = _tracks[i];
-                            return _TrackTile(
+                            return TrackTile(
+                              removeLabel: 'Retirer de la playlist',
+                              removeIcon: Icons.remove_circle_outline,
                               track: t,
                               onTap: () => context
                                   .read<PlayerService>()
@@ -105,69 +119,3 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   }
 }
 
-class _TrackTile extends StatelessWidget {
-  final Track track;
-  final VoidCallback onTap;
-  final VoidCallback onRemove;
-  const _TrackTile(
-      {required this.track, required this.onTap, required this.onRemove});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceVariant,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 52,
-                  height: 52,
-                  child: track.thumbnailUrl != null
-                      ? CachedNetworkImage(
-                          imageUrl: track.thumbnailUrl!,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) =>
-                              const Icon(Icons.music_note),
-                        )
-                      : const Icon(Icons.music_note),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w600)),
-                    if (track.artist != null)
-                      Text(track.artist!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
-              ),
-              IconButton(
-                onPressed: onRemove,
-                icon: const Icon(Icons.remove_circle_outline),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

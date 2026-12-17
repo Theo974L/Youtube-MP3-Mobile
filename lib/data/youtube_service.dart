@@ -8,13 +8,17 @@ import 'package:path_provider/path_provider.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart'
     hide SearchResult, Playlist, Video;
 
+import 'innertube_extractor.dart';
 import 'models.dart';
 
 /// Extraction + recherche + téléchargement via youtube_explode_dart (Android + iOS).
 class YoutubeService {
   final YoutubeExplode _yt = YoutubeExplode();
 
-  void dispose() => _yt.close();
+  void dispose() {
+    _yt.close();
+    _innertube.close();
+  }
 
   /// Résout un lien (ou id) en un seul résultat.
   Future<SearchResult> resolve(String urlOrId) async {
@@ -304,207 +308,242 @@ class YoutubeService {
     return null;
   }
 
-  /// Télécharge la piste audio (m4a/webm) dans le stockage privé de l'app.
-  /// [onProgress] : 0.0 -> 1.0 (null si taille inconnue).
+  /// Extracteur principal (clients VISIONOS / ANDROID_VR, voir
+  /// [InnertubeExtractor] pour le pourquoi).
+  final InnertubeExtractor _innertube = InnertubeExtractor();
+
+  /// Extrait l'id (11 caractères) d'un lien YouTube / YouTube Music, ou null.
+  static String? videoIdOf(String source) {
+    try {
+      return VideoId(source.trim()).value;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Télécharge la piste audio (m4a AAC de préférence) dans le stockage privé
+  /// de l'app. [onProgress] : 0.0 -> 1.0 (null si taille inconnue).
   Future<Track> downloadAudio(
     String videoIdOrUrl, {
     void Function(double? progress)? onProgress,
   }) async {
-    final video = await _yt.videos.get(videoIdOrUrl);
-
+    final videoId = videoIdOf(videoIdOrUrl);
+    if (videoId == null) {
+      throw const ExtractionException('Lien YouTube invalide');
+    }
     final dir = await getApplicationDocumentsDirectory();
     final musicDir = Directory(p.join(dir.path, 'music'))
       ..createSync(recursive: true);
+    File target(String ext) => File(p.join(musicDir.path, '$videoId.$ext'));
 
-    late File file;
-    try {
-      // Cas normal : un flux audio seul, léger (quelques Mo).
-      await _downloadFirstWorking<AudioOnlyStreamInfo>(
-        video.id,
-        selectStreams: (manifest) => manifest.audioOnly.toList()
-          ..sort((a, b) =>
-              b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond)),
-        download: (stream) async {
-          final ext =
-              stream.container.name == 'mp4' ? 'm4a' : stream.container.name;
-          file = File(p.join(musicDir.path, '${video.id.value}.$ext'));
-          await _downloadToFile(
-              stream.url, file, stream.size.totalBytes, onProgress);
-        },
-      );
-    } catch (_) {
-      // Repli : sur certaines vidéos, YouTube refuse systématiquement (403)
-      // tous les flux audio seuls, quel que soit le client, alors que le flux
-      // "muxed" reste accessible. On récupère donc ce dernier : le fichier est
-      // plus lourd (il embarque la vidéo 360p) mais le lecteur n'en joue que
-      // la piste audio, donc l'écoute est identique.
-      await _downloadFirstWorking<MuxedStreamInfo>(
-        video.id,
-        selectStreams: (manifest) => manifest.muxed.toList()
-          ..sort((a, b) =>
-              b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond)),
-        download: (stream) async {
-          file = File(
-              p.join(musicDir.path, '${video.id.value}.${stream.container.name}'));
-          await _downloadToFile(
-              stream.url, file, stream.size.totalBytes, onProgress);
-        },
-      );
+    final failures = <Object>[];
+
+    // 1) Méthode principale : clients InnerTube sans PO token, par morceaux.
+    for (final client in InnertubeExtractor.clients) {
+      try {
+        final info = await _innertube.player(videoId, client);
+        final stream = info.bestAudio;
+        if (stream == null) {
+          failures.add(ExtractionException('${client.label} : aucun flux audio'));
+          continue;
+        }
+        final file = await _innertube.download(
+            stream, target(stream.extension),
+            onProgress: onProgress);
+        return Track(
+          youtubeId: videoId,
+          title: info.title,
+          artist: info.author,
+          durationSec: info.durationSec,
+          filePath: file.path,
+          fileSizeBytes: file.lengthSync(),
+          thumbnailUrl: _thumbnailUrl(videoId),
+        );
+      } on ExtractionException catch (e) {
+        failures.add(e);
+        if (e.blocked) break; // Insister aggraverait le blocage.
+      } catch (e) {
+        failures.add(e);
+      }
     }
 
-    return Track(
-      youtubeId: video.id.value,
-      title: video.title,
-      artist: video.author,
-      durationSec: video.duration?.inSeconds ?? 0,
-      filePath: file.path,
-      fileSizeBytes: file.lengthSync(),
-      thumbnailUrl: video.thumbnails.highResUrl,
-    );
+    // 2) Secours : youtube_explode_dart (autres clients), même téléchargement
+    //    par morceaux.
+    try {
+      final video = await _yt.videos.get(videoId);
+      final file = await _downloadWithExplode<AudioOnlyStreamInfo>(
+        video.id,
+        select: (m) => m.audioOnly.toList()
+          ..sort((a, b) {
+            // AAC d'abord (lisible partout), puis meilleur débit.
+            final ca = a.container == StreamContainer.mp4 ? 1 : 0;
+            final cb = b.container == StreamContainer.mp4 ? 1 : 0;
+            if (ca != cb) return cb - ca;
+            return b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond);
+          }),
+        target: (s) => target(s.container == StreamContainer.mp4
+            ? 'm4a'
+            : s.container.name),
+        onProgress: onProgress,
+      );
+      return Track(
+        youtubeId: videoId,
+        title: video.title,
+        artist: video.author,
+        durationSec: video.duration?.inSeconds ?? 0,
+        filePath: file.path,
+        fileSizeBytes: file.lengthSync(),
+        thumbnailUrl: _thumbnailUrl(videoId),
+      );
+    } catch (e) {
+      failures.add(e);
+    }
+
+    throw ExtractionException(_summarize(failures),
+        blocked: failures.any((f) => f is ExtractionException && f.blocked));
   }
 
-  /// Télécharge la vidéo complète (flux "muxed" : vidéo+audio déjà fusionnés
-  /// par YouTube, plafonné à 360p mais lisible directement — pas besoin de
-  /// ré-encoder ni de fusionner deux flux, donc téléchargement rapide et léger).
-  /// La miniature est aussi mise en cache localement pour un visionnage
-  /// 100% hors-ligne. [onProgress] : 0.0 -> 1.0 (null si taille inconnue).
+  /// Télécharge la vidéo complète (flux "muxed" MP4 : vidéo+audio déjà
+  /// assemblés par YouTube, 360p, lisible directement). La miniature est mise
+  /// en cache pour un visionnage 100 % hors-ligne.
   Future<Video> downloadVideo(
     String videoIdOrUrl, {
     void Function(double? progress)? onProgress,
   }) async {
-    final video = await _yt.videos.get(videoIdOrUrl);
-
+    final videoId = videoIdOf(videoIdOrUrl);
+    if (videoId == null) {
+      throw const ExtractionException('Lien YouTube invalide');
+    }
     final dir = await getApplicationDocumentsDirectory();
     final videosDir = Directory(p.join(dir.path, 'videos'))
       ..createSync(recursive: true);
+    File target(String ext) => File(p.join(videosDir.path, '$videoId.$ext'));
 
-    late File file;
-    await _downloadFirstWorking<MuxedStreamInfo>(
-      video.id,
-      selectStreams: (manifest) => manifest.muxed.toList()
-        ..sort((a, b) =>
-            b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond)),
-      download: (stream) async {
-        file = File(
-            p.join(videosDir.path, '${video.id.value}.${stream.container.name}'));
-        await _downloadToFile(
-            stream.url, file, stream.size.totalBytes, onProgress);
-      },
-    );
+    final failures = <Object>[];
+    String title = videoId;
+    String? author;
+    int durationSec = 0;
+    File? file;
+
+    for (final client in InnertubeExtractor.clients) {
+      try {
+        final info = await _innertube.player(videoId, client);
+        title = info.title;
+        author = info.author;
+        durationSec = info.durationSec;
+        final stream = info.bestMuxed;
+        if (stream == null) {
+          failures.add(ExtractionException('${client.label} : aucun flux MP4'));
+          continue;
+        }
+        file = await _innertube.download(stream, target('mp4'),
+            onProgress: onProgress);
+        break;
+      } on ExtractionException catch (e) {
+        failures.add(e);
+        if (e.blocked) break;
+      } catch (e) {
+        failures.add(e);
+      }
+    }
+
+    if (file == null) {
+      try {
+        final video = await _yt.videos.get(videoId);
+        title = video.title;
+        author = video.author;
+        durationSec = video.duration?.inSeconds ?? 0;
+        file = await _downloadWithExplode<MuxedStreamInfo>(
+          video.id,
+          select: (m) => m.muxed
+              .where((s) => s.container == StreamContainer.mp4)
+              .toList()
+            ..sort((a, b) =>
+                b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond)),
+          target: (_) => target('mp4'),
+          onProgress: onProgress,
+        );
+      } catch (e) {
+        failures.add(e);
+        throw ExtractionException(_summarize(failures),
+            blocked:
+                failures.any((f) => f is ExtractionException && f.blocked));
+      }
+    }
 
     final thumbnailPath =
-        await _cacheThumbnail(video.id.value, video.thumbnails.highResUrl);
+        await _cacheThumbnail(videoId, _thumbnailUrl(videoId));
 
     return Video(
-      youtubeId: video.id.value,
-      title: video.title,
-      author: video.author,
-      durationSec: video.duration?.inSeconds ?? 0,
+      youtubeId: videoId,
+      title: title,
+      author: author,
+      durationSec: durationSec,
       filePath: file.path,
       fileSizeBytes: file.lengthSync(),
       thumbnailPath: thumbnailPath,
     );
   }
 
-  /// Clients essayés successivement : selon la vidéo, YouTube refuse les flux
-  /// d'un client mais accepte ceux d'un autre. Plutôt que d'abandonner au
-  /// premier refus, on parcourt plusieurs clients — et pour chacun plusieurs
-  /// qualités — jusqu'à en trouver un qui se télécharge réellement.
-  // `final` et non `const` : YoutubeApiClient.ios n'est pas une constante.
-  static final _clientsToTry = <List<YoutubeApiClient>?>[
-    [YoutubeApiClient.android],
-    [YoutubeApiClient.androidSdkless],
+  /// Miniature 480x360 : toujours présente (contrairement à maxresdefault).
+  static String _thumbnailUrl(String videoId) =>
+      'https://i.ytimg.com/vi/$videoId/hqdefault.jpg';
+
+  /// Clients youtube_explode_dart utilisés en secours.
+  static final _explodeClients = <List<YoutubeApiClient>>[
+    [YoutubeApiClient.tv],
     [YoutubeApiClient.ios],
-    null, // client par défaut de la librairie
   ];
 
-  /// Parcourt les clients puis les flux proposés par [selectStreams] et
-  /// s'arrête au premier que [download] parvient à récupérer entièrement.
-  /// [maxStreamsPerClient] borne le nombre de qualités testées par client,
-  /// pour ne pas enchaîner trop de requêtes vouées à l'échec avant de passer
-  /// à la solution de repli.
-  Future<void> _downloadFirstWorking<T extends StreamInfo>(
+  /// Secours : obtient les liens via youtube_explode_dart, puis télécharge
+  /// avec notre téléchargeur par morceaux (le GET d'un bloc est refusé).
+  Future<File> _downloadWithExplode<T extends StreamInfo>(
     VideoId videoId, {
-    required List<T> Function(StreamManifest manifest) selectStreams,
-    required Future<void> Function(T stream) download,
-    int maxStreamsPerClient = 2,
+    required List<T> Function(StreamManifest manifest) select,
+    required File Function(T stream) target,
+    void Function(double? progress)? onProgress,
   }) async {
     Object? lastError;
-
-    for (final clients in _clientsToTry) {
-      final StreamManifest manifest;
+    for (final clients in _explodeClients) {
       try {
-        manifest = await _yt.videos.streamsClient
+        final manifest = await _yt.videos.streamsClient
             .getManifest(videoId, ytClients: clients);
+        final streams = select(manifest);
+        if (streams.isEmpty) continue;
+        final s = streams.first;
+        return await _innertube.download(
+          MediaStream(
+            itag: s.tag,
+            url: s.url.toString(),
+            mimeType: s.codec.mimeType,
+            bitrate: s.bitrate.bitsPerSecond,
+            contentLength: s.size.totalBytes,
+            userAgent: _explodeUserAgent(clients.first),
+          ),
+          target(s),
+          onProgress: onProgress,
+        );
       } catch (e) {
-        lastError = e; // Ce client ne sait pas lire cette vidéo : au suivant.
-        continue;
-      }
-
-      final streams = selectStreams(manifest).take(maxStreamsPerClient);
-      for (final stream in streams) {
-        try {
-          await download(stream);
-          return;
-        } catch (e) {
-          lastError = e;
-        }
+        lastError = e;
       }
     }
-
-    throw Exception(
-      'Aucun flux téléchargeable pour cette vidéo (dernière erreur : $lastError)',
-    );
+    throw lastError ?? const ExtractionException('Aucun flux de secours');
   }
 
-  /// Télécharge un flux vers un fichier local via une requête HTTP directe
-  /// (sans passer par `streamsClient.get()` de youtube_explode_dart, dont le
-  /// découpage par plages "Range" se bloque parfois juste avant la fin d'un
-  /// gros fichier — un GET simple, lui, se termine toujours proprement).
-  /// [onProgress] : 0.0 -> 1.0 (null si taille inconnue).
-  Future<void> _downloadToFile(
-    Uri url,
-    File file,
-    int expectedTotalBytes,
-    void Function(double? progress)? onProgress,
-  ) async {
-    final client = http.Client();
-    try {
-      final response = await client.send(http.Request('GET', url));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw HttpException(
-          'Le flux a répondu ${response.statusCode} (URL probablement expirée ou bridée)',
-          uri: url,
-        );
-      }
-      final total = response.contentLength ?? expectedTotalBytes;
-      var received = 0;
-      final sink = file.openWrite();
-      try {
-        await for (final chunk in response.stream) {
-          received += chunk.length;
-          sink.add(chunk);
-          if (onProgress != null) {
-            onProgress(total > 0 ? received / total : null);
-          }
-        }
-        await sink.flush();
-      } finally {
-        await sink.close();
-      }
-      // Un flux vide (ou nettement plus court qu'annoncé) signale un échec
-      // silencieux côté serveur : mieux vaut échouer que garder un fichier
-      // corrompu (0 Ko) dans la bibliothèque.
-      if (received == 0 || (total > 0 && received < total * 0.95)) {
-        await file.delete();
-        throw HttpException(
-          'Téléchargement incomplet : $received/$total octets reçus',
-          uri: url,
-        );
-      }
-    } finally {
-      client.close();
+  static String _explodeUserAgent(YoutubeApiClient client) {
+    final ua = (client.payload['context']?['client']?['userAgent']) as String?;
+    return ua ?? _browserUserAgent;
+  }
+
+  /// Message lisible à partir de la liste des échecs (le premier est en
+  /// général le plus parlant : c'est la méthode principale).
+  static String _summarize(List<Object> failures) {
+    if (failures.isEmpty) return 'Téléchargement impossible';
+    if (failures.any((f) => f is ExtractionException && f.blocked)) {
+      return describeDownloadError(
+          failures.firstWhere((f) => f is ExtractionException && f.blocked));
     }
+    return describeDownloadError(failures.first);
   }
 
   /// Télécharge une miniature et la stocke localement ; retourne son chemin

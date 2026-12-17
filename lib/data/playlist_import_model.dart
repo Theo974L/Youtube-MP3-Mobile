@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'database.dart';
+import 'innertube_extractor.dart';
 import 'models.dart';
 import 'youtube_service.dart';
 
@@ -60,6 +61,7 @@ class PlaylistImportModel extends ChangeNotifier {
     notifyListeners();
 
     int? playlistId;
+    String? lastError;
     try {
       playlistId = await _db.createPlaylist(name);
 
@@ -96,8 +98,11 @@ class PlaylistImportModel extends ChangeNotifier {
             trackId = await _db.insertTrack(track);
           }
           await _db.addTrackToPlaylist(playlistId, trackId);
-        } catch (_) {
+        } catch (e) {
           failed++;
+          lastError = describeDownloadError(e);
+          // YouTube nous prend pour un bot : continuer aggraverait le blocage.
+          if (e is ExtractionException && e.blocked) _cancelRequested = true;
         } finally {
           done++;
           notifyListeners();
@@ -111,7 +116,8 @@ class PlaylistImportModel extends ChangeNotifier {
         playlistId = null;
         message = _cancelRequested
             ? 'Import annulé'
-            : 'Aucun morceau n’a pu être téléchargé';
+            : 'Aucun morceau n’a pu être téléchargé'
+                '${lastError != null ? " ($lastError)" : ""}';
       } else if (_cancelRequested) {
         message = 'Import interrompu — $imported morceau(x) ajouté(s)';
       } else {

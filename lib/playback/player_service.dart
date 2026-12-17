@@ -1,18 +1,25 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../data/models.dart';
 import 'audio_handler.dart';
 
+/// Ce que fait la minuterie de mise en veille.
+enum SleepMode { off, timer, endOfTrack }
+
 /// Façade UI par-dessus l'AudioPlayerHandler (audio_service).
-/// Garde exactement la même API qu'avant -> aucun écran à modifier.
 class PlayerService extends ChangeNotifier {
   final AudioPlayerHandler handler;
 
   PlayerService(this.handler) {
     _p.playerStateStream.listen((_) => notifyListeners());
     _p.currentIndexStream.listen((_) => notifyListeners());
+    _p.positionDiscontinuityStream.listen(_onDiscontinuity);
     _p.sequenceStateStream.listen((_) => notifyListeners());
+    _p.speedStream.listen((_) => notifyListeners());
+    _p.volumeStream.listen((_) => notifyListeners());
   }
 
   AudioPlayer get _p => handler.player;
@@ -25,6 +32,11 @@ class PlayerService extends ChangeNotifier {
   Duration get duration => _p.duration ?? Duration.zero;
   bool get shuffle => _p.shuffleModeEnabled;
   LoopMode get loopMode => _p.loopMode;
+  double get volume => _p.volume;
+
+  /// File de lecture (ordre de la source) et index du morceau en cours.
+  List<Track> get queue => handler.tracks;
+  int? get currentIndex => _p.currentIndex;
 
   /// Position courante (lecture directe, sans passer par le flux) : utilisée
   /// par la synchronisation des Rooms qui interroge à intervalle régulier.
@@ -34,6 +46,8 @@ class PlayerService extends ChangeNotifier {
   /// rattraper un décalage sans provoquer de saut audible.
   double get speed => _p.speed;
   Future<void> setSpeed(double value) => _p.setSpeed(value);
+
+  Future<void> setVolume(double value) => _p.setVolume(value.clamp(0.0, 1.0));
 
   /// Vrai quand le morceau est arrivé à son terme : c'est ce qui déclenche
   /// l'enchaînement automatique de la file d'attente dans une Room.
@@ -49,7 +63,9 @@ class PlayerService extends ChangeNotifier {
   void next() => handler.skipToNext();
   void previous() => handler.skipToPrevious();
   void seek(Duration position) => handler.seek(position);
-  void toggleShuffle() => _p.setShuffleModeEnabled(!_p.shuffleModeEnabled);
+  void forward() => handler.fastForward();
+  void rewind() => handler.rewind();
+  void toggleShuffle() => handler.setShuffleModeFromBool(!_p.shuffleModeEnabled);
 
   void cycleLoop() {
     const modes = [LoopMode.off, LoopMode.all, LoopMode.one];
@@ -57,5 +73,92 @@ class PlayerService extends ChangeNotifier {
     _p.setLoopMode(next);
   }
 
+  // ---- File d'attente ----
+  Future<void> playNext(Track t) async {
+    await handler.playNext(t);
+    notifyListeners();
+  }
+
+  Future<void> addToQueue(Track t) async {
+    await handler.addToQueue(t);
+    notifyListeners();
+  }
+
+  Future<void> removeFromQueue(int index) async {
+    await handler.removeFromQueue(index);
+    notifyListeners();
+  }
+
+  Future<void> moveInQueue(int from, int to) async {
+    await handler.moveInQueue(from, to);
+    notifyListeners();
+  }
+
+  Future<void> jumpTo(int index) => handler.skipToQueueItem(index);
+
+  // ---- Minuterie de mise en veille ----
+  SleepMode _sleepMode = SleepMode.off;
+  SleepMode get sleepMode => _sleepMode;
+  DateTime? _sleepAt;
+  Timer? _sleepTimer;
+
+  /// Temps restant avant l'arrêt (mode minuterie), sinon null.
+  Duration? get sleepRemaining {
+    final at = _sleepAt;
+    if (_sleepMode != SleepMode.timer || at == null) return null;
+    final left = at.difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  void setSleepTimer(Duration duration) {
+    cancelSleep(notify: false);
+    _sleepMode = SleepMode.timer;
+    _sleepAt = DateTime.now().add(duration);
+    _sleepTimer = Timer(duration, () {
+      handler.pause();
+      cancelSleep();
+    });
+    notifyListeners();
+  }
+
+  /// Met en pause à la fin du morceau en cours.
+  void sleepAtEndOfTrack() {
+    cancelSleep(notify: false);
+    _sleepMode = SleepMode.endOfTrack;
+    notifyListeners();
+  }
+
+  void cancelSleep({bool notify = true}) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepAt = null;
+    _sleepMode = SleepMode.off;
+    if (notify) notifyListeners();
+  }
+
+  void _onDiscontinuity(PositionDiscontinuity d) {
+    if (_sleepMode == SleepMode.endOfTrack &&
+        d.reason == PositionDiscontinuityReason.autoAdvance) {
+      // Le morceau vient de se terminer (enchaînement automatique) : on
+      // s'arrête au tout début du suivant.
+      handler.pause();
+      _p.seek(Duration.zero);
+      cancelSleep();
+    }
+  }
+
+  @override
+  void dispose() {
+    _sleepTimer?.cancel();
+    super.dispose();
+  }
+
   // Le player appartient au handler (durée de vie de l'app) : on ne le dispose pas ici.
+}
+
+extension on AudioPlayerHandler {
+  Future<void> setShuffleModeFromBool(bool enabled) async {
+    if (enabled) await player.shuffle();
+    await player.setShuffleModeEnabled(enabled);
+  }
 }
