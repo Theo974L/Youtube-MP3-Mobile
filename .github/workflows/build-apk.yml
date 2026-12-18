@@ -42,6 +42,11 @@ jobs:
       - name: Clé de signature (même clé que les versions précédentes)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          # Facultatifs : seulement si ta clé n'utilise pas les valeurs par
+          # défaut de la clé debug (mot de passe "android", alias "androiddebugkey").
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
           # Empreinte SHA-256 du certificat qui a signé les APK publiés jusqu'ici.
           EXPECTED_SHA256: BC:F7:AF:86:BC:02:35:FE:7B:C7:38:A5:9C:B6:A1:85:83:35:5A:FD:11:3A:1C:83:B0:7D:87:30:81:23:04:39
         run: |
@@ -49,16 +54,19 @@ jobs:
             echo "::error::Secret ANDROID_DEBUG_KEYSTORE_BASE64 absent : l'APK ne pourrait pas s'installer par-dessus l'app existante."
             exit 1
           fi
+          KS_PASS="${KS_PASS:-android}"
+          KS_ALIAS="${KS_ALIAS:-androiddebugkey}"
+          KEY_PASS="${KEY_PASS:-$KS_PASS}"
           KS="$RUNNER_TEMP/release.keystore"
           # Tolère les retours à la ligne / espaces / BOM ajoutés par le copier-coller.
           printf '%s' "$KEYSTORE_B64" | tr -d '\r\n\t \357\273\277' | base64 -d > "$KS"
-          FP=$(keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey 2>&1 | grep -m1 'SHA256:' | awk '{print $2}')
+          FP=$(keytool -list -v -keystore "$KS" -storepass "$KS_PASS" -alias "$KS_ALIAS" 2>&1 | grep -m1 'SHA256:' | awk '{print $2}')
           if [ -z "$FP" ]; then
             # Diagnostic sans rien révéler de la clé : taille, type de fichier, erreur keytool.
             SIZE=$(stat -c %s "$KS")
             MAGIC=$(head -c 4 "$KS" | od -An -tx1 | tr -d ' ')
-            ERR=$(keytool -list -keystore "$KS" -storepass android 2>&1 | head -3 | tr '\n' ' ')
-            echo "::error::Keystore illisible. Taille décodée : $SIZE octets, début : $MAGIC (feedfeed = JKS, 30 = PKCS12). keytool : $ERR"
+            ERR=$(keytool -list -keystore "$KS" -storepass "$KS_PASS" 2>&1 | head -3 | tr '\n' ' ')
+            echo "::error::Keystore illisible avec ce mot de passe (secret ANDROID_KEYSTORE_PASSWORD, sinon \"android\"). Taille décodée : $SIZE octets, début : $MAGIC (feedfeed = JKS, 30 = PKCS12). keytool : $ERR"
             exit 1
           fi
           echo "Empreinte de la clé fournie : $FP"
@@ -66,7 +74,12 @@ jobs:
             echo "::error::La clé fournie ($FP) n'est pas celle qui a signé les versions précédentes ($EXPECTED_SHA256). Utilise le debug.keystore du PC qui a compilé la v1.2.8."
             exit 1
           fi
-          echo "ANDROID_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$KS"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KS_PASS"
+            echo "ANDROID_KEY_ALIAS=$KS_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASS"
+          } >> "$GITHUB_ENV"
 
       - name: Version
         id: version
