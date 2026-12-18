@@ -54,8 +54,11 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | tr -d '\r\n\t \357\273\277' | base64 -d > "$KS"
           FP=$(keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey 2>&1 | grep -m1 'SHA256:' | awk '{print $2}')
           if [ -z "$FP" ]; then
-            echo "::error::Keystore illisible (mauvais base64, ou mot de passe/alias différent de android/androiddebugkey)."
-            keytool -list -keystore "$KS" -storepass android 2>&1 | head -5
+            # Diagnostic sans rien révéler de la clé : taille, type de fichier, erreur keytool.
+            SIZE=$(stat -c %s "$KS")
+            MAGIC=$(head -c 4 "$KS" | od -An -tx1 | tr -d ' ')
+            ERR=$(keytool -list -keystore "$KS" -storepass android 2>&1 | head -3 | tr '\n' ' ')
+            echo "::error::Keystore illisible. Taille décodée : $SIZE octets, début : $MAGIC (feedfeed = JKS, 30 = PKCS12). keytool : $ERR"
             exit 1
           fi
           echo "Empreinte de la clé fournie : $FP"
