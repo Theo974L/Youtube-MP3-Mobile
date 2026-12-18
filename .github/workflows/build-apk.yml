@@ -11,8 +11,8 @@
 # (Settings > Secrets and variables > Actions) :
 #   Windows (PowerShell) : [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | Set-Clipboard
 #   macOS / Linux        : base64 -w0 ~/.android/debug.keystore
-# Sans ce secret, l'APK est signé avec une clé jetable : il s'installe sur un
-# appareil vierge, mais pas par-dessus la version déjà installée.
+# Le workflow vérifie que la clé fournie est bien celle des versions
+# précédentes et échoue sinon (un APK signé autrement ne s'installerait pas).
 name: Build APK
 
 on:
@@ -42,13 +42,28 @@ jobs:
       - name: Clé de signature (même clé que les versions précédentes)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          # Empreinte SHA-256 du certificat qui a signé les APK publiés jusqu'ici.
+          EXPECTED_SHA256: BC:F7:AF:86:BC:02:35:FE:7B:C7:38:A5:9C:B6:A1:85:83:35:5A:FD:11:3A:1C:83:B0:7D:87:30:81:23:04:39
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            mkdir -p ~/.android
-            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
-          else
-            echo "::warning::Secret ANDROID_DEBUG_KEYSTORE_BASE64 absent : APK signé avec une clé jetable (ne s'installera pas par-dessus l'app existante)."
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Secret ANDROID_DEBUG_KEYSTORE_BASE64 absent : l'APK ne pourrait pas s'installer par-dessus l'app existante."
+            exit 1
           fi
+          KS="$RUNNER_TEMP/release.keystore"
+          # Tolère les retours à la ligne / espaces / BOM ajoutés par le copier-coller.
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n\t \357\273\277' | base64 -d > "$KS"
+          FP=$(keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey 2>&1 | grep -m1 'SHA256:' | awk '{print $2}')
+          if [ -z "$FP" ]; then
+            echo "::error::Keystore illisible (mauvais base64, ou mot de passe/alias différent de android/androiddebugkey)."
+            keytool -list -keystore "$KS" -storepass android 2>&1 | head -5
+            exit 1
+          fi
+          echo "Empreinte de la clé fournie : $FP"
+          if [ "$FP" != "$EXPECTED_SHA256" ]; then
+            echo "::error::La clé fournie ($FP) n'est pas celle qui a signé les versions précédentes ($EXPECTED_SHA256). Utilise le debug.keystore du PC qui a compilé la v1.2.8."
+            exit 1
+          fi
+          echo "ANDROID_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
 
       - name: Version
         id: version

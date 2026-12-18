@@ -25,11 +25,25 @@ android {
         versionName = flutter.versionName
     }
 
+    // En CI (workflow Build APK), la clé est fournie explicitement via
+    // ANDROID_KEYSTORE_PATH : c'est la clé debug du PC de développement, la
+    // même que les versions déjà installées (sinon Android refuse la mise à
+    // jour). En local, on garde la clé debug par défaut.
+    val ciKeystore = System.getenv("ANDROID_KEYSTORE_PATH")
+    if (ciKeystore != null) {
+        signingConfigs {
+            create("ci") {
+                storeFile = file(ciKeystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (ciKeystore != null) "ci" else "debug")
         }
     }
 }
